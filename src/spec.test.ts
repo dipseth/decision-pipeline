@@ -57,6 +57,43 @@ describe("compilePipelineSpec — a spec runs like a TS manifest", () => {
     expect(a.nodes.persist!.version).toBe("1");
   });
 
+  it("tags a run from templates over the input, and drops a tag whose field is missing", async () => {
+    const spec = base();
+    spec.tags = ["dish:{title}", "factor:{factor}", "cook:{cook.name}", "demo"];
+    const pipeline = pipelineFromSpec<In, Out>(spec, registry, engine);
+    expect(pipeline.tags!(INPUT)).toEqual(["dish:pad thai", "factor:4", "demo"]);
+    const ports = testPorts({});
+    await runPipeline(pipeline, INPUT, ports);
+    expect(ports.tracer.roots[0]!.tags).toEqual([
+      "pipeline:spec-demo",
+      "fact:demo",
+      "dish:pad thai",
+      "factor:4",
+      "demo",
+      "loud",
+      "route:loud",
+    ]);
+  });
+
+  it("a rule's tags are earned only when that rule decides, and never change the gate's version", async () => {
+    const spec = base();
+    const gate = spec.nodes.gate as { rules: Array<Record<string, unknown>>; thresholds: Record<string, number> };
+    gate.rules[0]!.tags = ["why:confident"];
+    gate.rules[1]!.tags = ["why:under", "asked-person"];
+    const tagged = pipelineFromSpec<In, Out>(spec, registry, engine);
+    expect(tagged.nodes.gate!.version).toBe(pipelineFromSpec(base(), registry, engine).nodes.gate!.version);
+
+    const loud = testPorts({});
+    await runPipeline(tagged, INPUT, loud);
+    expect(loud.tracer.roots[0]!.tags).toEqual(["pipeline:spec-demo", "fact:demo", "why:confident", "loud", "route:loud"]);
+    expect(loud.tracer.span_("gate")!.metadata.tags).toEqual(["why:confident"]);
+
+    gate.thresholds = { p: 0.9 };
+    const plain = testPorts({});
+    await runPipeline(pipelineFromSpec<In, Out>(spec, registry, engine), INPUT, plain);
+    expect(plain.tracer.roots[0]!.tags).toEqual(["pipeline:spec-demo", "fact:demo", "why:under", "asked-person", "plain", "route:plain"]);
+  });
+
   it("args that miss the primitive's schema fail the node, and onFailure decides", async () => {
     const spec = base();
     const loud = spec.nodes.loud as { args: Record<string, string>; onFailure?: string; fallback?: unknown };

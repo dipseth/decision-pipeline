@@ -96,6 +96,15 @@ Work in this order; each step is checkable before the next.
    `explainPipeline(json, { level: "eli5" | "eli10" | "eli15" | "expert" }, generate)` builds the brief
    and prompt, your model writes the words, and `explainCacheKey` keys it per pipeline version, level
    and language so it is written at most once.
+10. **Tag it for the hand reader.** A tracer filters on tags, not on metadata. The runtime derives
+    `pipeline:<id>`, `fact:<fact>`, `route:<route>` (and each route segment), `arm:<exp>=<arm>` and
+    `shadow`; add your own from three places, all merged onto the root trace: the manifest's
+    `tags(input)` (JSON spec: `"tags": ["kind:{kind}"]`, and a tag whose placeholder has no value is
+    dropped), a gate verdict's `tags` (JSON rule: `"tags": ["why:thin-precedent"]`, earned only when
+    that rule decides and kept on the gate's span too), and a decide or generate result's `tags`
+    (`judge:fallback`). The host adds what only it knows through `RunOptions.tags`. Tags never enter a
+    version hash, and a `tags` that throws costs the run its tags, not the run. Use short `key:value`
+    slugs with few distinct values (`kind:refund`, `asked-person`), never free text or ids.
 
 Minimal manifests for both languages are in the reference files. Copy the shape, not the domain.
 

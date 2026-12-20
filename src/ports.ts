@@ -123,6 +123,8 @@ export interface DecideResult {
   costUsd?: number;
   /** A batched call gets its own trace; each run records the id and a pro-rata cost. */
   batchTraceId?: string;
+  /** Root-trace tags this node earned, e.g. `judge:fallback`. */
+  tags?: readonly string[];
 }
 
 export type DecidePort = (request: DecideRequest) => Promise<DecideResult>;

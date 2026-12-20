@@ -39,8 +39,12 @@ version is `<version>~<8-hex body hash>`: editing an expression is a new node ve
 
 Code-node bodies, exactly one of: `call` (+ optional `args`, each a JSONata expression; without `args`
 the node's `inputs` are the args), `rules` (gates only: ordered, first match wins, the LAST rule has no
-`when`, every branch has a rule), `expr`, `assert` (every `that` truthy or the node fails with `message`),
+`when`, every branch has a rule; a rule may carry `"tags": ["why:under"]`, plain strings earned as
+root-trace tags when that rule decides, left out of the node's version hash), `expr`, `assert` (every `that` truthy or the node fails with `message`),
 or `inputs` alone (output = the bindings). `fallback` is `{ "value" }`, `{ "expr" }` or `{ "call", "args" }`.
+
+Top level, optional: `"tags": ["dish:{title}", "demo"]`, root-trace tags as templates over the input
+(the same `{path}` placeholders as `group`); a tag whose placeholder has no value is dropped.
 
 Expression root: the node's `inputs` when declared, else an object keyed by the ids of nodes with an
 edge into it (a gate passes its input through, so downstream of gate `g` read `g.<name>`). Bindings:

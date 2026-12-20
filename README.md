@@ -430,6 +430,35 @@ Every node span carries `step_id`, `kind`, `node_version`, `input_hash` and `cos
 
 That gives a hand reader three ways in: filter by **tag** (`route:tail`, `shadow`, `arm:<experiment>=<arm>`), open a **session** to see every run for one item, or start from a **score** and walk back to the branch and thresholds that produced the answer.
 
+### Tags: finding one sort of run
+
+Langfuse filters cheaply on tags and not on metadata, so anything you want to find at a glance has to be a tag. The runtime derives `pipeline:<id>`, `fact:<fact>`, `route:<route>` (and each route segment on its own), `arm:<experiment>=<arm>` and `shadow`. Everything else you declare, in whichever place knows it:
+
+| Who knows it | Where it goes | Example |
+|---|---|---|
+| The input | the manifest's `tags: (input) => [...]`; in a JSON spec, `"tags": ["kind:{kind}"]` | `kind:refund`, `reach:shared` |
+| The gate, once it has decided | `tags` on the verdict: `return { branch, reason, tags: [...] }`; on a JSON rule, `"tags": [...]` | `why:thin-precedent`, `asked-person` |
+| A model port | `tags` on a `DecideResult` or `GenerateResult` | `judge:fallback`, `prompt-override` |
+| Only the host | `runPipeline(..., { tags })` | `prod`, a tenant |
+
+```ts
+const surface = definePipeline({
+  // ...
+  tags: (d) => [`kind:${d.kind}`, d.source === "ask" ? "asked-person" : "decided-alone"],
+  nodes: {
+    gate: {
+      kind: "code", role: "gate", branches: ["ask", "tell"], thresholds: { min_n: 5 }, version: "1",
+      run: ({ primary, thresholds }) =>
+        primary.n < thresholds.min_n
+          ? { branch: "ask", reason: `only ${primary.n} like it`, tags: ["why:thin-precedent"] }
+          : { branch: "tell", tags: ["why:record"] },
+    },
+  },
+});
+```
+
+All four land on the root trace, cleaned (trimmed, no blanks, no repeats); a gate's tags are also kept on its own span's metadata, beside the branch that earned them. In a JSON spec a tag whose `{placeholder}` has no value is dropped, so an optional field never leaves a bare `reach:` behind. Tags are for the reader: they never enter a version hash (a rule's `tags` are left out of the node's body hash), and a `tags(input)` that throws costs the run its tags, never the run. Keep them to short `key:value` slugs with few distinct values; an id or free text belongs in metadata or the session.
+
 ## Ports: bring your own everything
 
 The core imports no model SDK, database or tracing vendor. Every side effect goes through a **port** that you supply:

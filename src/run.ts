@@ -85,19 +85,36 @@ const NULL_TRACER: TracePort = {
   },
 };
 
+/**
+ * Tags as a tracer can take them: strings only, trimmed, no blanks, no
+ * repeats. Anything else is dropped rather than thrown on — a tag is for the
+ * hand reader, and must never be the reason a run failed.
+ */
+export const cleanTags = (tags: unknown): string[] => {
+  if (!Array.isArray(tags)) return [];
+  const out: string[] = [];
+  for (const tag of tags) {
+    if (typeof tag !== "string") continue;
+    const t = tag.trim();
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+};
+
 const normalizeGate = (
   result: unknown,
-): { branch: string; reason?: string; confidence?: number } => {
-  if (typeof result === "string") return { branch: result };
+): { branch: string; reason?: string; confidence?: number; tags: string[] } => {
+  if (typeof result === "string") return { branch: result, tags: [] };
   if (result && typeof result === "object" && "branch" in result) {
-    const r = result as { branch: unknown; reason?: unknown; confidence?: unknown };
+    const r = result as { branch: unknown; reason?: unknown; confidence?: unknown; tags?: unknown };
     return {
       branch: String(r.branch),
       reason: typeof r.reason === "string" ? r.reason : undefined,
       confidence: typeof r.confidence === "number" ? r.confidence : undefined,
+      tags: cleanTags(r.tags),
     };
   }
-  return { branch: String(result) };
+  return { branch: String(result), tags: [] };
 };
 
 /**
@@ -135,6 +152,14 @@ export const runPipeline = async <I, O>(
   const input = pipeline.input.parse(rawInput) as I;
   const trigger = options.trigger ?? pipeline.trigger[0] ?? "on-demand";
   const group = pipeline.group(input);
+  // Declared tags are for the hand reader: a `tags(input)` that throws loses
+  // the tags, never the run.
+  let declaredTags: string[] = [];
+  try {
+    declaredTags = cleanTags(pipeline.tags?.(input));
+  } catch {
+    declaredTags = [];
+  }
 
   // --- 1. Scope, before node 0. The pipeline never reads a user id.
   const featureNodes = Object.entries(pipeline.nodes)
@@ -232,13 +257,15 @@ export const runPipeline = async <I, O>(
       group,
       // Arms as TAGS, not only metadata: Langfuse filters and compares on
       // tags, so without these an arm is invisible in the UI.
-      tags: [
+      tags: cleanTags([
         `pipeline:${pipeline.id}`,
         `fact:${pipeline.fact}`,
         ...Object.entries(arms).map(([id, arm]) => `arm:${id}=${arm}`),
         ...(writesFact ? [] : ["shadow"]),
+        // What the manifest says about this input, then what the host knows.
+        ...declaredTags,
         ...(options.tags ?? []),
-      ],
+      ]),
       userId: ctx.ids.user ?? null,
       metadata: {
         pipeline: pipeline.id,
@@ -565,6 +592,7 @@ export const runPipeline = async <I, O>(
                   entry.cost_reported = result.costUsd !== undefined;
                   entry.cost_usd = result.costUsd ?? 0;
                   costUsd += entry.cost_usd;
+                  for (const tag of cleanTags(result.tags)) earnedTags.add(tag);
                   const { fixed } = splitProbeDistributions(distributions);
                   decideDistributions.push({ nodeId: id, distributions: fixed });
                   const fixedBoxes = Object.fromEntries(Object.entries(boxes).filter(([key]) => key in fixed));
@@ -630,7 +658,7 @@ export const runPipeline = async <I, O>(
                   entry.cost_reported = result.costUsd !== undefined;
                   entry.cost_usd = result.costUsd ?? 0;
                   costUsd += entry.cost_usd;
-                  for (const tag of result.tags ?? []) earnedTags.add(tag);
+                  for (const tag of cleanTags(result.tags)) earnedTags.add(tag);
                   finish(result.value, span);
                   return;
                 }
@@ -651,10 +679,13 @@ export const runPipeline = async <I, O>(
                     if (gate.reason !== undefined) entry.branch_reason = gate.reason;
                     entry.thresholds = thresholds;
                     if (gate.confidence !== undefined) lastGateConfidence = gate.confidence;
+                    for (const tag of gate.tags) earnedTags.add(tag);
                     span.setMetadata({
                       gate: id,
                       branch: gate.branch,
                       ...(gate.reason === undefined ? {} : { branch_reason: gate.reason }),
+                      // Beside the verdict that earned them, so the gate's own span says why.
+                      ...(gate.tags.length > 0 ? { tags: gate.tags } : {}),
                       thresholds,
                     });
                     // A gate routes; it does not transform. Downstream sees what came in.

@@ -43,6 +43,13 @@ export interface PipelineSpec<I = unknown, O = unknown> {
   trigger: Trigger[];
   /** Langfuse grouping key, e.g. `cook-${recipeId}`. Named `group`, not `session`. */
   group: (input: I) => string;
+  /**
+   * Root-trace tags derived from the input, e.g. `kind:${input.kind}`: what a
+   * hand reader filters on to find one sort of run. Added to the tags the
+   * runtime derives (`pipeline:`, `fact:`, `route:`, arms). Never in the
+   * version hash, and a `tags` that throws costs the run its tags, not the run.
+   */
+  tags?: (input: I) => readonly string[];
   nodes: Record<string, PipelineNode<I>>;
   edges: Edge[];
   feedback: FeedbackEdge[];
@@ -178,6 +185,7 @@ export const validatePipeline = <I, O>(spec: PipelineSpec<I, O>): string[] => {
 
   if (nodeIds.length === 0) problems.push("no nodes declared");
   if (typeof spec.group !== "function") problems.push("`group(input)` is required");
+  if (spec.tags !== undefined && typeof spec.tags !== "function") problems.push("`tags` must be a function of the input");
   if (typeof (spec.input as { parse?: unknown })?.parse !== "function") {
     problems.push("`input` must be a zod schema");
   }

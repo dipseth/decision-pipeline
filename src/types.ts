@@ -224,7 +224,17 @@ export type NodeBody<I = unknown> = (
 /** A gate body returns a branch name, or a branch with the numbers that chose it. */
 export type GateResult =
   | string
-  | { branch: string; reason?: string; confidence?: number };
+  | {
+      branch: string;
+      reason?: string;
+      confidence?: number;
+      /**
+       * Root-trace tags this verdict earned: a short slug for WHY the branch
+       * was taken (`why:thin-precedent`, `asked-person`). The branch itself is
+       * already a tag (`route:<branch>`).
+       */
+      tags?: readonly string[];
+    };
 
 export type GateBody<I = unknown> = (
   args: NodeRunArgs<I>,

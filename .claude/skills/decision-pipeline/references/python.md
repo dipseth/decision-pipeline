@@ -74,7 +74,10 @@ Nodes, edges and feedback edges may also be dict literals with camelCase or snak
 - **Ports** are callables; `PipelinePorts(decide=..., generate=..., store=..., tracer=..., ...)` is a
   dataclass, as is `RunOptions(run_key=, force_arm=, shadow=, patch=, tags=, metadata=)`. `TracePort`
   is an object with `async root(opts, fn)` / `async span(opts, fn)` that await `fn(span_handle)`.
-- **Results** are dataclasses (`DecideResult(distributions=..., distribution_options=, value=, cost_usd=)`,
+- **Tags** for the trace's root come from `define_pipeline(tags=lambda t: [f"kind:{t.kind}"])`, a gate
+  verdict's `"tags"` key, `DecideResult(tags=)` / `GenerateResult(tags=)` and `RunOptions(tags=)`;
+  `clean_tags` trims, drops blanks and repeats.
+- **Results** are dataclasses (`DecideResult(distributions=..., distribution_options=, value=, cost_usd=, tags=)`,
   `GenerateResult(value=, cost_usd=, tools_called=, prompt_version=, tags=)`); a port may also return a
   dict with those keys (camelCase accepted).
 - **Hashing** (`stable_stringify`, `short_hash`, `hash_to_unit`) matches TS byte for byte for JSON-like

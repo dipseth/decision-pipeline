@@ -249,6 +249,13 @@ export const gateRuleSchema = z
     branch: z.string().min(1),
     reason: expr.optional(),
     confidence: expr.optional(),
+    /**
+     * Root-trace tags a run earns when THIS rule decides: a slug for why,
+     * e.g. `why:thin-precedent`. Plain strings, not expressions, and not part
+     * of the node's version hash: a tag changes what a reader can filter on,
+     * never what the gate does.
+     */
+    tags: z.array(z.string().min(1)).optional(),
   })
   .strict();
 
@@ -298,6 +305,12 @@ export const pipelineSpecSchema = z
     trigger: z.array(triggerSchema).min(1),
     /** Template over the input — the Langfuse grouping key. */
     group: templateSchema,
+    /**
+     * Root-trace tags, each a template over the input: `kind:{kind}`. A tag
+     * whose placeholder has no value is dropped, so an optional field never
+     * leaves a bare `reach:` behind.
+     */
+    tags: z.array(templateSchema).optional(),
     result: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
     decidedBy: rankSchema.optional(),
     eval: evalSchema,
@@ -346,10 +359,36 @@ const compileTemplate = (src: string): ((value: unknown) => string) => (value) =
     return v === undefined || v === null ? "" : String(v);
   });
 
+/**
+ * A tag template: the tag, or null when any placeholder in it had no value.
+ * `group` keeps the empty string (a key must always exist); a tag is dropped.
+ */
+const compileTagTemplate = (src: string): ((value: unknown) => string | null) => (value) => {
+  let missing = false;
+  const tag = src.replace(PLACEHOLDER_RE, (_, path: string) => {
+    let v: unknown = value;
+    for (const seg of path.split(".")) v = v !== null && typeof v === "object" ? (v as Record<string, unknown>)[seg] : undefined;
+    if (v === undefined || v === null || v === "") missing = true;
+    return v === undefined || v === null ? "" : String(v);
+  });
+  return missing ? null : tag;
+};
+
+/** A gate rule as it is hashed: its tags are for the reader, so they are left out. */
+const withoutTags = (rule: unknown): unknown => {
+  if (rule === null || typeof rule !== "object" || !("tags" in rule)) return rule;
+  const { tags: _tags, ...rest } = rule as Record<string, unknown>;
+  return rest;
+};
+
 /** Everything that changes what a node DOES, for its version hash. */
 const bodyOf = (n: Record<string, unknown>): Record<string, unknown> | null => {
   const keys = ["inputs", "call", "args", "expr", "rules", "assert", "fallback"];
-  const body = Object.fromEntries(keys.filter((k) => n[k] !== undefined).map((k) => [k, n[k]]));
+  const body = Object.fromEntries(
+    keys
+      .filter((k) => n[k] !== undefined)
+      .map((k) => [k, k === "rules" && Array.isArray(n[k]) ? (n[k] as unknown[]).map(withoutTags) : n[k]]),
+  );
   return Object.keys(body).length > 0 ? body : null;
 };
 
@@ -558,6 +597,7 @@ export const compilePipelineSpec = <I = unknown, O = unknown>(
               when: r.when === undefined ? null : compile(`${where}.rules[${i}].when`, r.when, readable),
               reason: r.reason === undefined ? null : compile(`${where}.rules[${i}].reason`, r.reason, readable),
               confidence: r.confidence === undefined ? null : compile(`${where}.rules[${i}].confidence`, r.confidence, readable),
+              tags: r.tags ?? [],
             }));
             run = async (args): Promise<GateResult> => {
               const root = rootFor(args, declaresInputs);
@@ -570,6 +610,7 @@ export const compilePipelineSpec = <I = unknown, O = unknown>(
                   branch: r.branch,
                   ...(reason === undefined || reason === null ? {} : { reason: String(reason) }),
                   ...(typeof confidence === "number" ? { confidence } : {}),
+                  ...(r.tags.length > 0 ? { tags: r.tags } : {}),
                 };
               }
               // Unreachable once the catch-all rule is checked; kept for a spec compiled with problems ignored.
@@ -640,6 +681,7 @@ export const compilePipelineSpec = <I = unknown, O = unknown>(
   if (problems.length > 0) return { pipeline: null, problems };
 
   const group = compileTemplate(spec.group);
+  const tagTemplates = (spec.tags ?? []).map(compileTagTemplate);
   const manifest: PipelineSpec<I, O> = {
     id: spec.id,
     fact: spec.fact,
@@ -647,6 +689,9 @@ export const compilePipelineSpec = <I = unknown, O = unknown>(
     output: output as ZodType<O>,
     trigger: spec.trigger,
     group: (i) => group(i),
+    ...(tagTemplates.length > 0
+      ? { tags: (i) => tagTemplates.map((t) => t(i)).filter((t): t is string => t !== null) }
+      : {}),
     nodes,
     edges: spec.edges,
     feedback: spec.feedback,
