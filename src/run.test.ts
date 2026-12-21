@@ -174,6 +174,70 @@ describe("one run = one trace", () => {
     );
   });
 
+  it("takes the manifest's own tags over the input, cleaned, before the host's", async () => {
+    const ports = directPorts();
+    const pipeline = {
+      ...buildScalePipeline(),
+      tags: (i: ScaleInputT) => [`factor:${i.factor}`, "  padded  ", "", "pipeline:scale", 7 as unknown as string],
+    };
+    await runPipeline(pipeline, input, ports, { tags: ["prod"] });
+    expect(ports.tracer.roots[0]?.tags).toEqual([
+      "pipeline:scale",
+      "fact:scaled_recipe",
+      "factor:2",
+      "padded",
+      "prod",
+      "direct",
+      "route:direct",
+    ]);
+  });
+
+  it("a `tags` that throws costs the run its tags, never the run", async () => {
+    const ports = directPorts();
+    const pipeline = {
+      ...buildScalePipeline(),
+      tags: (): string[] => {
+        throw new Error("no such field");
+      },
+    };
+    const run = await runPipeline(pipeline, input, ports);
+    expect(run.route).toBe("direct");
+    expect(ports.tracer.roots[0]?.tags).toEqual(["pipeline:scale", "fact:scaled_recipe", "direct", "route:direct"]);
+  });
+
+  it("a gate verdict and a decide result earn tags, and the gate's span keeps its own", async () => {
+    const ports = testPorts({
+      ...directPortsInput,
+      decide: { classify: { distributions: confidentDistributions(2), costUsd: 0.0002, tags: ["judge:jev"] } },
+    });
+    const base = buildScalePipeline();
+    const gate = base.nodes.gate as Extract<(typeof base.nodes)[string], { role: "gate" }>;
+    const pipeline = {
+      ...base,
+      nodes: {
+        ...base.nodes,
+        gate: {
+          ...gate,
+          run: async (args: Parameters<typeof gate.run>[0]) => {
+            const verdict = await gate.run(args);
+            return { ...(typeof verdict === "string" ? { branch: verdict } : verdict), tags: ["why:confident", "decided-alone"] };
+          },
+        },
+      },
+    };
+    await runPipeline(pipeline, input, ports);
+    expect(ports.tracer.roots[0]?.tags).toEqual([
+      "pipeline:scale",
+      "fact:scaled_recipe",
+      "judge:jev",
+      "why:confident",
+      "decided-alone",
+      "direct",
+      "route:direct",
+    ]);
+    expect(ports.tracer.span_("gate")?.metadata.tags).toEqual(["why:confident", "decided-alone"]);
+  });
+
   it("keeps one durable run key across attempts, with a new trace id each time", async () => {
     // LangGraph's thread_id / checkpoint_id split. A retry is a new TRACE but
     // the same piece of work, and a label written against attempt 1 has to
