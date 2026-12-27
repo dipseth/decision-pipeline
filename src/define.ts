@@ -250,6 +250,26 @@ export const validatePipeline = <I, O>(spec: PipelineSpec<I, O>): string[] => {
     }
   }
 
+  // --- clause 2 again: a gate has to decide something. A node runs when ANY of
+  // its inbound edges is open, so an unguarded edge from a node that ran before
+  // the gate opens it on every branch. One such node beside a guarded one is a
+  // join; when it is true of every node the gate guards, the gate is decoration.
+  for (const gateId of gates) {
+    const targets = [
+      ...new Set(spec.edges.filter((e) => e.when?.gate === gateId).map((e) => e.to)),
+    ];
+    if (targets.length === 0) continue;
+    const before = ancestorsOf(spec.edges, gateId).add(gateId);
+    const bypasses = targets.map((to) =>
+      spec.edges.find((e) => e.to === to && !e.when && before.has(e.from)),
+    );
+    if (bypasses.every((e) => e !== undefined)) {
+      problems.push(
+        `gate "${gateId}" decides nothing: every node it guards also has an unguarded edge that is always open (${bypasses.map((e) => `${e.from} -> ${e.to}`).join(", ")}) — drop those edges; a gate passes its primary input through, so a branch can read it from there`,
+      );
+    }
+  }
+
   // --- clause 4: at least one feedback edge, landing on a real node
   if (spec.feedback.length === 0) {
     problems.push(

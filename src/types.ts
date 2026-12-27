@@ -60,7 +60,8 @@ export type NodeKind = "read" | "decide" | "generate" | "code" | "store";
 /** `gate` is the only role allowed to branch, and only `code` nodes have roles. */
 export type CodeRole = "transform" | "validate" | "derive" | "gate";
 
-export type Trigger = "ingest" | "cron" | "on-demand";
+/** `event` — something outside happened and told us: a webhook, a queue message, an MCP event. */
+export type Trigger = "ingest" | "cron" | "on-demand" | "event";
 
 /**
  * `fallback` — run the node's declared `fallback` body instead.

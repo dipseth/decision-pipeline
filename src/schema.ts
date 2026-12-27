@@ -14,7 +14,7 @@ import { SCOPES, RANKS } from "./types";
 
 export const scopeSchema = z.enum(SCOPES);
 export const rankSchema = z.enum(RANKS);
-export const triggerSchema = z.enum(["ingest", "cron", "on-demand"]);
+export const triggerSchema = z.enum(["ingest", "cron", "on-demand", "event"]);
 export const onFailureSchema = z.enum(["fallback", "skip", "revert", "fail"]);
 export const cacheSchema = z.enum(["none", "per-run", "per-key-forever"]);
 export const nodeKindSchema = z.enum(["read", "decide", "generate", "code", "store"]);
