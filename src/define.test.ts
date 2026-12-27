@@ -105,6 +105,20 @@ describe("clause 2 — at least one code gate", () => {
     expect(problems.join("\n")).toContain("not a decision pipeline");
   });
 
+  it("rejects a gate whose every branch is also reached without it", () => {
+    const spec = base();
+    spec.nodes.estimate = { kind: "code", role: "derive", run: noop, version: "1" };
+    spec.edges.push({ from: "estimate", to: "gate" }, { from: "estimate", to: "yes" });
+    // One bypassed node is a join: the other branch still depends on the gate.
+    expect(validatePipeline(spec)).toEqual([]);
+    spec.edges.push({ from: "estimate", to: "no" });
+    expect(validatePipeline(spec).join("\n")).toContain('gate "gate" decides nothing');
+  });
+
+  it("accepts a run started by an outside event", () => {
+    expect(validatePipeline({ ...base(), trigger: ["event"] })).toEqual([]);
+  });
+
   it("refuses a guard on a node that is not a gate", () => {
     const problems = problemsFor((spec) => {
       spec.nodes.reader = { kind: "read", load: noop, version: "1" };
